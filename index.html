@@ -57,6 +57,7 @@ ul,ol{margin:0;padding:0;list-style:none}.list li{padding:11px 0;border-bottom:1
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden}.seg button{border-radius:0}.seg button+button{border-left:1.5px solid var(--line)}.seg .on{background:var(--ok);color:var(--bg)}
 .fl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:6px}.fs{font-size:14px}
 .tb{color:var(--ok);padding:4px 0;font-size:15px;text-align:left}.tbx{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.nt{display:block;background:light-dark(#fff3c4,#4b2a55);border-radius:10px;padding:8px 12px;margin-top:6px;font-size:15px}.pre{white-space:pre-wrap;overflow-wrap:anywhere}a.btn{text-decoration:none;font-weight:600}
 #toast{position:fixed;left:50%;bottom:92px;translate:-50% 0;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;gap:8px;z-index:9;width:max-content;max-width:calc(100% - 32px);min-height:48px}#toast[hidden]{display:none}
 .f{display:grid;gap:16px}.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 </style></head><body>
@@ -189,7 +190,7 @@ function parseText(text){
   }
   return{name,serves:srv?Math.min(100,Math.max(1,+srv[1])):4,ings:ings.join('\n'),steps};
 }
-globalThis.__logic={parseIng,shop,plan,ovenClash,amt,key,parseText,diet,swapsFor,judge};
+globalThis.__logic={parseIng,shop,plan,ovenClash,amt,key,parseText,diet,swapsFor,judge,makeLink:(...a)=>makeLink(...a),readLink:(...a)=>readLink(...a)};
 
 /* ---------- data ---------- */
 const S=(t,min,hands,oven)=>({t,min,hands:!!hands,oven:oven||null});
@@ -205,13 +206,15 @@ const RATE=['OK','Good','Great'],LEVEL=['Easy','Medium','Hard'];
 const allCats=()=>[...new Set([...CATS,...D.recipes.map(r=>r.cat)])];
 /* difficulty guess until the cook sets one: more steps, ingredients and hands-on time make it harder */
 const levelOf=r=>r.level||(p=>LEVEL[p<4?0:p<8?1:2])(Math.floor(r.steps.length/3)+Math.floor(r.ings.length/5)+Math.floor(r.steps.reduce((a,s)=>a+(s.hands?+s.min||0:0),0)/20));
-const words=r=>[r.name,r.cat,r.rate||'',levelOf(r),...r.ings.map(i=>i.n+' '+(i.sw||'')),...DIETS.filter(([k])=>diet(r,k).state==='yes').map(x=>x[1])].join(' ').toLowerCase();
+const words=r=>[r.name,r.cat,r.rate||'',levelOf(r),...r.ings.map(i=>i.n+' '+(i.sw||'')),r.notes||'',...DIETS.filter(([k])=>diet(r,k).state==='yes').map(x=>x[1])].join(' ').toLowerCase();
 const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const KEY='recipe-organizer-1';
 let D=null;try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!D){const d=new Date();if(d.getHours()>=16)d.setDate(d.getDate()+1);D={recipes:SAMPLES,meal:{date:iso(d),time:'18:30',items:[{id:'s1',serves:4},{id:'s2',serves:4},{id:'s3',serves:4}],pace:1,done:{}},shop:[],got:{},extra:[],draft:null}}
 if(D.meal.date<iso(new Date())){D.meal.date=iso(new Date());D.meal.done={}}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){toast('This browser is not saving. Changes last until you close the page.')}};
+/* anything saved makes an open share panel out of date, so close it */
+const shut=()=>{if(sh){if(sh.url)URL.revokeObjectURL(sh.url);sh=null;$('#sharebox')?.remove()}};
+const save=()=>{shut();try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){toast('This browser is not saving. Changes last until you close the page.')}};
 let V={pages:[],tab:'recipes',id:null,q:'',cat:'All',fd:'',fr:'',fl:'',sort:'new',busy:'',err:''};
 if(['groceries','dinner'].includes(location.hash.slice(1)))V.tab=location.hash.slice(1);
 /* photos live in IndexedDB so large pictures don't fill localStorage */
@@ -281,6 +284,71 @@ function timeBox(r,i,label){
   const s=r.steps[i],k=r.id+':'+i,open=V.st===k;
   return`<button class="tb" data-a="st" data-id="${esc(k)}" aria-expanded="${open}" aria-label="Change time for step ${i+1} of ${esc(r.name)}">${label}${open?'':', change'}</button>${s.orig!=null?`<span class="soft sm" style="display:block">Your time. The recipe says ${dur(s.orig)}.</span>`:''}${open?`<span class="tbx"><span class="step"><button data-a="stmin" data-id="${esc(k)}" data-d="-1" aria-label="Less time">−</button><input id="stm" data-stm="${esc(k)}" type="number" inputmode="numeric" min="1" max="2880" aria-label="Minutes" value="${s.min}"><button data-a="stmin" data-id="${esc(k)}" data-d="1" aria-label="More time">+</button></span><span class="sm">minutes</span>${s.orig!=null?`<button class="del" data-a="stback" data-id="${esc(k)}">Use ${dur(s.orig)}</button>`:''}<button data-a="st" data-id="${esc(k)}">Done</button></span>`:''}`;
 }
+/* ---------- sharing: the whole recipe travels inside the link, after the #, so no server sees it ---------- */
+const HOME='https://donollila.github.io/RecipeOrganizer/';
+const pack=(r,notes)=>({v:1,n:r.name,c:r.cat,s:r.serves,w:servesOf(r),p:r.pic||'',l:r.level||'',o:notes?r.notes||'':'',i:r.ings.map(i=>[i.q,i.u,i.n,i.sw||'']),t:r.steps.map(s=>[s.t,s.min,s.hands?1:0,s.oven||0,notes?s.note||'':'',s.est?1:0,s.orig??0])});
+const txt=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+/* links come from other people: take only the known fields, as text and bounded numbers */
+function unpack(o){
+  if(!o||o.v!==1||!Array.isArray(o.i)||!Array.isArray(o.t)||!txt(o.n,120).trim())return null;
+  const serves=clampInt(o.s,1,100,4),want=clampInt(o.w,1,100,serves);
+  const steps=o.t.slice(0,80).filter(Array.isArray).map(t=>{const s={t:txt(t[0],3000),min:clampInt(t[1],1,2880,5),hands:!!t[2],est:!!t[5],oven:t[3]?clampInt(t[3],100,600,null):null};if(txt(t[4],2000))s.note=txt(t[4],2000);if(t[6])s.orig=clampInt(t[6],1,2880,s.min);return s});
+  if(!steps.length)return null;
+  return{name:txt(o.n,120).trim(),cat:txt(o.c,30)||'Other',serves,...(want!==serves?{want}:{}),pic:Object.hasOwn(P,txt(o.p,20))?o.p:undefined,level:LEVEL.includes(o.l)?o.l:undefined,notes:txt(o.o,5000)||undefined,fav:false,steps,
+    ings:o.i.slice(0,150).filter(Array.isArray).map(a=>{const i={q:typeof a[0]==='number'&&a[0]>0&&a[0]<1e6?a[0]:null,u:Object.values(UN).includes(a[1])?a[1]:'',n:txt(a[2],300)};i.a=aisle(i.n);if(txt(a[3],80))i.sw=txt(a[3],80);return i})};
+}
+const b64=u=>{let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const squeeze=async(u,S)=>{const rd=new Blob([u]).stream().pipeThrough(S).getReader(),out=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;n+=value.length;if(n>5e5){rd.cancel();throw Error('too big')}out.push(value)}return new Uint8Array(await new Blob(out).arrayBuffer())};
+async function makeLink(r,notes){const u=new TextEncoder().encode(JSON.stringify(pack(r,notes)));let h;try{h='z.'+b64(await squeeze(u,new CompressionStream('deflate-raw')))}catch(e){h='j.'+b64(u)}return(/^https?:/.test(location.protocol)&&!globalThis.claude?location.origin+location.pathname:HOME)+'#r='+h}
+async function readLink(h){try{const[k,d]=h.slice(3).split('.');if(!d||d.length>3e5)return null;let u=Uint8Array.from(atob(d.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));if(k==='z')u=await squeeze(u,new DecompressionStream('deflate-raw'));return unpack(JSON.parse(new TextDecoder().decode(u)))}catch(e){return null}}
+/* PDF, drawn with real text so it can be searched, copied and read back in */
+async function makePdf(r,notes){
+  if(!globalThis.jspdf)await script(globalThis.claude?'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js':'lib/jspdf/jspdf.umd.min.js');
+  const d=new jspdf.jsPDF({unit:'pt',format:'letter'}),L=56,W=500,B=730;let y=70;
+  const lat=s=>String(s).replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D]/gu,c=>c==='©'||c==='®'?c:'').replace(/(\d)([⅓⅔⅛¼½¾])/g,'$1 $2').replace(/⅓/g,'1/3').replace(/⅔/g,'2/3').replace(/⅛/g,'1/8').replace(/¼/g,'1/4').replace(/½/g,'1/2').replace(/¾/g,'3/4').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/…/g,'...').replace(/[^\n\x20-\xff]/g,c=>c.normalize('NFKD').replace(/[^\x20-\x7e]/g,'')||'?');
+  const put=(t,{size=11,bold,x=0,gap=4,color=[43,18,48]}={})=>{d.setFont('helvetica',bold?'bold':'normal').setFontSize(size).setTextColor(...color);for(const l of d.splitTextToSize(lat(t),W-x)){if(y>B){d.addPage();y=60}d.text(l,L+x,y);y+=size*1.35}y+=gap};
+  const head=t=>{if(y>B-50){d.addPage();y=60}y+=12;put(t,{size:15,bold:true,gap:4})},grey=[107,85,112],n=servesOf(r),k=n/r.serves;
+  put(r.name,{size:24,bold:true,gap:2});put(`Serves ${n}. ${dur(total(r))} in all, ${dur(hands(r))} hands-on.`,{color:grey});
+  head('Ingredients');for(const i of r.ings)put([amt(i.q==null?null:i.q*k,i.u),now_(i)].filter(Boolean).join(' ')+(i.sw?` (instead of ${i.n})`:''),{gap:1});
+  head('Steps');r.steps.forEach((s,i)=>{put(`${i+1}. ${s.t}`,{gap:0});put(`${dur(s.min)}, ${s.hands?'hands-on':'hands-off'}`,{x:14,size:10,gap:notes&&s.note?0:7,color:grey});if(notes&&s.note)put('Note: '+s.note,{x:14,gap:7})});
+  if(notes&&r.notes){head('Notes');put(r.notes)}
+  return new File([d.output('blob')],(lat(r.name).replace(/[^\w -]/g,'').trim().replace(/\s+/g,'-')||'recipe')+'.pdf',{type:'application/pdf'});
+}
+/* link and PDF are made when the panel opens, because phones only allow sharing straight from a tap */
+let sh=null,dl=null;
+if(globalThis.claude)Promise.resolve(claude.use?.('downloads')).then(x=>{dl=x||null;if(sh)draw()}).catch(()=>{});
+async function prepShare(r,notes){
+  if(sh?.url)URL.revokeObjectURL(sh.url);const me=sh={id:r.id,notes,link:'',file:null,bad:false};draw();
+  try{me.link=await makeLink(r,notes)}catch(e){}if(sh===me)draw();
+  try{me.file=await makePdf(r,notes);me.url=URL.createObjectURL(me.file)}catch(e){me.bad=true}if(sh===me)draw();else if(me.url)URL.revokeObjectURL(me.url);
+}
+const canFile=()=>{try{return!!sh.file&&!globalThis.claude&&!!navigator.canShare?.({files:[sh.file]})}catch(e){return false}};
+function shareBox(r){
+  if(sh?.id!==r.id)return'';
+  const has=r.notes||r.steps.some(s=>s.note),pdf=!sh.file?(sh.bad?'<p class="sm">The PDF couldn\'t be made. Close this and try again.</p>':'<p class="sm">Making the PDF</p>'):canFile()?'<button class="main" data-a="shpdf">Send PDF</button>':!globalThis.claude?`<a class="btn main" id="pdfa" href="${sh.url}" download="${esc(sh.file.name)}">Save PDF</a>`:dl?'<button class="main" data-a="shsave">Save PDF</button>':'<p class="sm">PDFs work in the web version of this app.</p>';
+  return`<section id="sharebox" class="note" style="margin:0;background:var(--panel);color:var(--ink)"><div class="row sp"><h2>Share this recipe</h2><button data-a="share">Close</button></div>
+  ${has?`<label class="chk"><input id="shn" type="checkbox"${sh.notes?' checked':''}>Include my notes</label>`:''}
+  <div class="row">${sh.link?(navigator.share&&!globalThis.claude?'<button class="main" data-a="shlink">Send link</button>':'')+'<button class="out" data-a="shcopy">Copy link</button>':''}${pdf}</div>
+  <p class="soft sm">Anyone with the link can open the recipe and save their own copy. Photos of your original aren't included, and later changes you make won't reach them.</p></section>`;
+}
+function incoming(){
+  const r=V.inc;if(!r)return`<header class="top"><div class="w"><h1>${V.incBad?"This recipe link doesn't work":'Opening the recipe'}</h1>${V.incBad?'<p>It may have been cut off when it was sent. Ask for it again.</p>':''}<div><button class="main" data-a="incno">Go to my recipes</button></div></div></header>`;
+  const k=(r.want??r.serves)/r.serves;
+  return`<header class="top"><div class="w"><p>Someone shared a recipe with you</p><div class="row" style="flex-wrap:nowrap;gap:18px"><div style="flex:0 0 min(36%,220px)">${pic(r)}</div><div class="f" style="gap:8px"><h1>${esc(r.name)}</h1><p>Serves ${r.want??r.serves}. ${dur(total(r))} in all, ${dur(hands(r))} of it hands-on.</p></div></div><div class="row"><button class="main" data-a="incsave">Save to my recipes</button><button class="out" data-a="incno">No thanks</button></div></div></header>
+  <div class="w two"><section><h2>Ingredients</h2><ul class="list">${r.ings.map(i=>`<li><span class="amt">${esc(amt(i.q==null?null:i.q*k,i.u))}</span><span>${esc(now_(i))}${i.sw?`<br><span class="soft sm">instead of ${esc(i.n)}</span>`:''}</span></li>`).join('')}</ul></section>
+  <section><h2>Steps</h2><ol class="list">${r.steps.map((s,i)=>`<li><span class="num">${i+1}</span><span>${esc(s.t)}<br><span class="soft sm">${dur(s.min)}, ${s.hands?'hands-on':'hands-off'}</span>${noteOf(s)}</span></li>`).join('')}</ol>${r.notes?`<h2 style="margin-top:28px">Notes</h2><p class="pre">${esc(r.notes)}</p>`:''}</section></div>`;
+}
+async function openLink(){V.tab='incoming';V.inc=null;V.incBad=false;const x=await readLink(location.hash);V.inc=x;V.incBad=!x;draw(true)}
+/* ---------- notes and editing steps in place ---------- */
+const noteOf=s=>s.note?`<span class="nt pre">${esc(s.note)}</span>`:'';
+const tidy=r=>{if(!r)return;const k=r.steps.filter(s=>s.t.trim());if(k.length&&k.length<r.steps.length){r.steps=k;moved(r)}};
+const moved=r=>{for(const k in D.meal.done)if(k.startsWith(r.id+':'))delete D.meal.done[k]};
+function stepEdit(r,i){
+  const s=r.steps[i],n=r.steps.length;
+  return`<li><span class="num">${i+1}</span><div class="f" style="flex:1;gap:10px"><label>Step<textarea id="se-t" data-se="t" rows="2">${esc(s.t)}</textarea></label><label>My note<textarea id="se-n" data-se="note" rows="1" placeholder="Optional">${esc(s.note||'')}</textarea></label>
+  <label class="chk"><input id="se-h" type="checkbox" data-se="hands"${s.hands?' checked':''}>Hands-on, so I can't do anything else</label>
+  <div class="row" style="gap:6px"><button class="main" data-a="se" data-id="${i}">Done</button>${i?'<button class="out" data-a="semove" data-id="-1">Move up</button>':''}${i<n-1?'<button class="out" data-a="semove" data-id="1">Move down</button>':''}${n>1?'<button class="del" data-a="sedel">Remove</button>':''}</div></div></li>`;
+}
 const LBL={yes:t=>t,check:t=>t+'?',no:t=>'Not '+t};
 function dietBox(r){
   const o=V.diet&&DIETS.find(x=>x[0]===V.diet),d=o&&diet(r,o[0]);
@@ -296,12 +364,12 @@ function ingRow(r,i,x,k){
 }
 function recipe(r){
   const n=servesOf(r),k=n/r.serves,pl=plan([{id:r.id,name:r.name,steps:r.steps}],D.meal.pace),o=readyOf(r),end=when(o.date,o.time).getTime();
-  return`<header class="top"><div class="w"><div class="row sp"><button class="out" data-a="back">Back</button><div class="row"><button class="out" data-a="fav" aria-pressed="${r.fav}">${r.fav?'Favorite: yes':'Add to favorites'}</button><button class="out" data-a="edit">Edit</button></div></div>
+  return`<header class="top"><div class="w"><div class="row sp"><button class="out" data-a="back">Back</button><div class="row"><button class="out" data-a="share" aria-expanded="${sh?.id===r.id}">Share</button><button class="out" data-a="fav" aria-pressed="${r.fav}">${r.fav?'Favorited':'Favorite'}</button><button class="out" data-a="edit">Edit</button></div></div>
   <div class="row" style="flex-wrap:nowrap;gap:18px"><div style="flex:0 0 min(36%,220px)">${pic(r)}</div><div class="f" style="gap:8px"><h1>${esc(r.name)}</h1><p>${dur(total(r))} in all, ${dur(hands(r))} of it hands-on.</p><p>${esc([r.cat,levelOf(r),r.rate].filter(Boolean).join(', '))}</p></div></div>
-  <div class="row"><button class="main" data-a="tomeal">${inMeal(r.id)?'Take out of dinner':'Add to dinner'}</button>${inMeal(r.id)?'':`<button class="out" data-a="toshop">${D.shop.some(s=>s.id===r.id)?'Take off grocery list':'Groceries only'}</button>`}</div>${readyBox(r,pl)}</div></header>
+  <div class="row"><button class="main" data-a="tomeal">${inMeal(r.id)?'Take out of dinner':'Add to dinner'}</button>${inMeal(r.id)?'':`<button class="out" data-a="toshop">${D.shop.some(s=>s.id===r.id)?'Take off grocery list':'Groceries only'}</button>`}</div>${shareBox(r)}${readyBox(r,pl)}</div></header>
   <div class="w two"><section>${dietBox(r)}<h2>Ingredients</h2><div class="row sp" style="margin-top:10px"><b>Servings</b>${stepper(r.id,n)}</div>${k===1?'':`<p class="soft sm">Amounts changed from the ${r.serves} servings in the recipe. Cooking times and any amounts inside the steps stay as written. <button data-a="asis" data-id="${esc(r.id)}" style="text-decoration:underline;padding:0 4px">Back to ${r.serves}</button></p>`}<ul class="list" style="margin-top:8px">${r.ings.map((i,x)=>ingRow(r,i,x,k)).join('')}</ul></section>
-  <section><h2>Steps</h2>${r.ings.some(i=>i.sw)?`<div class="note" style="border-color:var(--line)"><p>The steps still use the original names. ${r.ings.filter(i=>i.sw).map(i=>`For ${esc(bare(i.n))}, use ${esc(i.sw)}.`).join(' ')}</p></div>`:''}<ol class="list" style="margin-top:8px">${r.steps.map((s,i)=>`<li><span class="num">${i+1}</span><span>${esc(s.t)}<br><b class="sm">${clock(new Date(end+pl[i].start*6e4))}</b> <span class="soft sm">${s.hands?'hands-on':'hands-off'}${s.est&&s.orig==null?', estimated':''}</span><br>${timeBox(r,i,dur(pl[i].end-pl[i].start))}</span></li>`).join('')}</ol>
-  <div style="margin-top:28px">${aboutBox(r)}</div><div class="orig" id="orig"></div><button class="del" data-a="del" style="margin:18px 0 0 -14px">Delete recipe</button></section></div>`;
+  <section><h2>Steps</h2>${r.ings.some(i=>i.sw)?`<div class="note" style="border-color:var(--line)"><p>The steps still use the original names. ${r.ings.filter(i=>i.sw).map(i=>`For ${esc(bare(i.n))}, use ${esc(i.sw)}.`).join(' ')}</p></div>`:''}<ol class="list" style="margin-top:8px">${r.steps.map((s,i)=>V.se===i?stepEdit(r,i):`<li><span class="num">${i+1}</span><span style="flex:1">${esc(s.t)}<br><b class="sm">${clock(new Date(end+pl[i].start*6e4))}</b> <span class="soft sm">${s.hands?'hands-on':'hands-off'}${s.est&&s.orig==null?', estimated':''}</span><br>${timeBox(r,i,dur(pl[i].end-pl[i].start))}${noteOf(s)}</span><button class="swb" data-a="se" data-id="${i}" aria-label="Edit step ${i+1}">Edit</button><span hidden></span></li>`).join('')}</ol>
+  <button class="out" data-a="seadd" style="margin-top:14px">Add a step</button><label style="margin:28px 0;font:inherit"><h2>My notes</h2><textarea id="rnote" data-rnote rows="2" placeholder="What worked, what to change next time">${esc(r.notes||'')}</textarea></label><div>${aboutBox(r)}</div><div class="orig" id="orig"></div><button class="del" data-a="del" style="margin:18px 0 0 -14px">Delete recipe</button></section></div>`;
 }
 function groceries(){
   const pk=picks(),l=shop(pk),all=[...l,...D.extra.map(e=>({k:'x:'+e.id,n:e.n,amt:'',a:e.a,from:[],x:e.id}))],left=all.filter(i=>!D.got[i.k]).length;
@@ -328,7 +396,7 @@ function dinner(){
   <div class="w"><div class="axis">${[0,.5,1].map(f=>`<span style="left:${f*100}%">${clock(at(a+span*f))}</span>`).join('')}</div>
   ${m.map(i=>`<div class="lane">${esc(i.r.name)}<div class="bar">${pl.filter(p=>p.dish===i.id).map(p=>`<i class="${p.s.hands?'h':''}" title="${esc(clock(at(p.start))+' '+p.s.t)}" style="left:${x(p.start)}%;width:${(p.end-p.start)/span*100}%"></i>`).join('')}${nm>a&&nm<0?`<u style="left:${x(nm)}%"></u>`:''}</div></div>`).join('')}
   <div class="key"><span><i class="h"></i>You're working</span><span><i></i>It cooks by itself</span></div>${notes.join('')}
-  <div class="two" style="margin-top:28px">${dishes}<section><div class="row sp"><h2>What to do, and when</h2>${begun?'<button data-a="restart">Start over</button>':''}</div><ol class="list">${pl.map(p=>{const k=p.dish+':'+p.i,d=D.meal.done[k];return`<li class="${d?'done':''} ${p===nxt?'cur':''}"><button class="tick" role="checkbox" aria-checked="${!!d}" aria-label="Done" data-a="done" data-id="${esc(k)}"></button><span class="when">${clock(at(p.start))}</span><span style="flex:1"><span class="t">${esc(p.s.t)}</span><br><span class="soft sm">${esc(p.name)}${p.s.hands?'':', hands-off'}</span><br>${timeBox(rec(p.dish),p.i,dur(p.end-p.start))}</span></li>`}).join('')}<li><span class="when" style="flex-basis:112px;padding-left:38px">${clock(serve())}</span><b>Dinner is ready</b></li></ol></section></div></div>`;
+  <div class="two" style="margin-top:28px">${dishes}<section><div class="row sp"><h2>What to do, and when</h2>${begun?'<button data-a="restart">Start over</button>':''}</div><ol class="list">${pl.map(p=>{const k=p.dish+':'+p.i,d=D.meal.done[k];return`<li class="${d?'done':''} ${p===nxt?'cur':''}"><button class="tick" role="checkbox" aria-checked="${!!d}" aria-label="Done" data-a="done" data-id="${esc(k)}"></button><span class="when">${clock(at(p.start))}</span><span style="flex:1"><span class="t">${esc(p.s.t)}</span><br><span class="soft sm">${esc(p.name)}${p.s.hands?'':', hands-off'}</span><br>${timeBox(rec(p.dish),p.i,dur(p.end-p.start))}${noteOf(p.s)}</span></li>`}).join('')}<li><span class="when" style="flex-basis:112px;padding-left:38px">${clock(serve())}</span><b>Dinner is ready</b></li></ol></section></div></div>`;
 }
 function add(){
   return`<header class="top"><div class="w"><div><button class="out" data-a="back">Back</button></div><h1>Add a recipe</h1>
@@ -355,7 +423,7 @@ const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+4+'px'},fitAll
 addEventListener('resize',fitAll);document.fonts?.ready.then(fitAll);
 function draw(top){
   const r=V.id&&rec(V.id);
-  $('#app').innerHTML=V.tab==='add'?add():V.tab==='edit'&&D.draft?edit():V.tab==='recipe'&&r?recipe(r):V.tab==='groceries'?groceries():V.tab==='dinner'?dinner():recipes();
+  $('#app').innerHTML=V.tab==='incoming'?incoming():V.tab==='add'?add():V.tab==='edit'&&D.draft?edit():V.tab==='recipe'&&r?recipe(r):V.tab==='groceries'?groceries():V.tab==='dinner'?dinner():recipes();
   const on=V.tab==='groceries'||V.tab==='dinner'?V.tab:'recipes';
   $('#nav').innerHTML=Object.entries(IC).map(([k,[t,p]])=>`<button data-a="tab" data-id="${k}" class="${k===on?'on':''}"${k===on?' aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>${t}</button>`).join('');
   fitAll();if(top)scrollTo(0,0);
@@ -364,7 +432,7 @@ function draw(top){
 }
 const keepPages=()=>putPics('staged',V.pages);
 getPics('staged').then(a=>{if(a.length&&!V.pages.length){V.pages=a;if(V.tab==='add')draw()}});
-const go=(tab,id)=>{V.tab=tab;V.diet=V.sw=V.newcat=V.st=null;V.id=id??V.id;V.err='';try{history.replaceState(null,'','#'+(IC[tab]?tab:'recipes'))}catch(e){}draw(true)};
+const go=(tab,id)=>{if(V.se!=null)tidy(rec(V.id));V.se=null;shut();V.tab=tab;V.diet=V.sw=V.newcat=V.st=null;V.id=id??V.id;V.err='';try{history.replaceState(null,'','#'+(IC[tab]?tab:'recipes'))}catch(e){}draw(true)};
 
 /* ---------- reading photos, PDFs and text ---------- */
 const RULE=`You turn a recipe into data for a cooking app. Copy what is written. Do not invent ingredients or change amounts. If something is unreadable, write [?] in its place.
@@ -437,6 +505,17 @@ const thumb=async d=>{const i=await loadImg(await blob(d));const s=Math.min(i.na
 const A={
   rate:id=>{const r=rec(V.id);r.rate=r.rate===id?undefined:id;save();draw()},level:id=>{const r=rec(V.id);r.level=r.level===id?undefined:id;save();draw()},
   nofilter:()=>{Object.assign(V,{q:'',cat:'All',fd:'',fr:'',fl:''});draw()},
+  share:()=>{const r=rec(V.id);if(sh){shut();draw()}else prepShare(r,true)},
+  shlink:()=>navigator.share({title:rec(V.id).name,url:sh.link}).catch(e=>{if(e.name!=='AbortError')A.shcopy()}),
+  shcopy:async()=>{try{await navigator.clipboard.writeText(sh.link);toast('Link copied. Paste it into a message.')}catch(e){toast("This browser didn't allow copying.")}},
+  shpdf:()=>navigator.share({files:[sh.file],title:rec(V.id).name}).catch(e=>{if(e.name!=='AbortError')toast("The PDF couldn't be sent from here.")}),
+  shsave:async()=>{try{await dl.save({filename:sh.file.name,data:sh.file});toast('PDF saved.')}catch(e){toast("The PDF wasn't saved.")}},
+  incno:()=>{V.inc=null;go('recipes')},
+  incsave:()=>{const same=D.recipes.find(x=>JSON.stringify(pack(x,true))===JSON.stringify(pack({...V.inc,id:''},true)));if(same){V.inc=null;go('recipe',same.id);toast('You already have this recipe.');return}const r={...V.inc,id:'r'+Date.now().toString(36)};D.recipes.unshift(r);save();V.inc=null;go('recipe',r.id);toast('Saved to your recipes.')},
+  se:id=>{const i=+id,r=rec(V.id),open=V.se;tidyOpen();V.se=open===i?null:Math.min(i,r.steps.length-1);V.st=null;save();draw();if(V.se!=null)$('#se-t').focus()},
+  seadd:()=>{const r=rec(V.id);tidyOpen();r.steps.push(S('',10,1));moved(r);V.se=r.steps.length-1;V.st=null;save();draw();$('#se-t').focus()},
+  semove:d=>{const s=rec(V.id).steps,i=V.se,j=i+ +d;[s[i],s[j]]=[s[j],s[i]];V.se=j;moved(rec(V.id));save();draw()},
+  sedel:()=>{const r=rec(V.id),o=[...r.steps];r.steps.splice(V.se,1);V.se=null;moved(r);save();draw();toast('Step removed.',()=>r.steps=o)},
   st:id=>{V.st=V.st===id?null:id;draw()},stback:id=>{const[a,i]=id.split(':');setMin(id,rec(a).steps[i].orig)},
   stmin:(id,b)=>{const[a,i]=id.split(':'),m=rec(a).steps[i].min,d=+b.dataset.d,j=m+(d<0?-1:0)>=20?5:1;setMin(id,j===5?(d>0?Math.floor(m/5)*5+5:Math.ceil(m/5)*5-5):m+d)},
   diet:id=>{V.diet=V.diet===id?null:id;draw()},
@@ -476,11 +555,14 @@ const A={
     for(const k in D.meal.done)if(k.startsWith(d.id+':'))delete D.meal.done[k];
     D.draft=null;save();go('recipe',r.id);toast('Saved.')}
 };
+const tidyOpen=()=>{if(V.se!=null)tidy(rec(V.id))};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.id,b)});
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.dataset.f==='cat'){const v=$('#ncat').value.trim().replace(/\s+/g,' ');if(v){rec(V.id).cat=allCats().find(c=>c.toLowerCase()===v.toLowerCase())||v;V.newcat=null;save();draw();toast('Category saved.')}return}if(e.target.dataset.f==='sw'){const v=$('#swn').value.trim();if(v)A.swto(v.slice(0,80));return}const v=$('#xn').value.trim();if(v){D.extra.push({id:Date.now().toString(36),n:v,a:aisle(v)});save();draw();$('#xn').focus()}});
 document.addEventListener('input',e=>{const t=e.target;if(t.tagName==='TEXTAREA')fit(t);
   if(t.id==='q'){V.q=t.value;draw();const q=$('#q');q.focus();q.setSelectionRange(q.value.length,q.value.length)}
   else if(t.id==='paste')V.paste=t.value;
+  else if(t.dataset.rnote!=null){rec(V.id).notes=t.value.slice(0,5000)||undefined;save()}
+  else if(t.dataset.se){const s=rec(V.id).steps[V.se],k=t.dataset.se;s[k]=k==='hands'?t.checked:k==='note'?t.value.slice(0,2000)||undefined:t.value.slice(0,3000);save()}
   else if(t.dataset.e){D.draft[t.dataset.e]=t.value;save()}
   else if(t.dataset.s){const s=D.draft.steps[t.dataset.i];s[t.dataset.s]=t.type==='checkbox'?t.checked:t.value;if(t.dataset.s==='min'){s.est=false;delete s.orig}save()}});
 document.addEventListener('change',e=>{const t=e.target;
@@ -489,13 +571,15 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='md'&&t.value){D.meal.date=t.value;save();draw()}
   else if(t.id==='mt'&&t.value){D.meal.time=t.value;save();draw()}
   else if(t.dataset.filter){V[t.dataset.filter]=t.value;draw()}
+  else if(t.id==='shn')prepShare(rec(V.id),t.checked)
   else if(t.id==='rcat'){if(t.value==='+new'){V.newcat=true;draw();$('#ncat').focus()}else{V.newcat=null;rec(V.id).cat=t.value;save();draw()}}
   else if(t.dataset.stm)setMin(t.dataset.stm,t.value)
   else if(t.dataset.serv)setServes(rec(t.dataset.serv),t.value||rec(t.dataset.serv).serves);
   else if(t.id==='pace'){D.meal.pace=+t.value;save();draw()}});
-addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(IC[h])go(h)});
-setInterval(()=>{if((V.tab==='dinner'||V.tab==='recipe')&&!/INPUT|SELECT/.test(document.activeElement?.tagName))draw()},30000);
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(h.startsWith('r='))return openLink();if(IC[h])go(h)});
+setInterval(()=>{if((V.tab==='dinner'||V.tab==='recipe')&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))draw()},30000);
 if(D.draft?.isNew)V.tab='edit';
+if(location.hash.startsWith('#r='))openLink();
 draw();
 }
 </script></body></html>

@@ -78,5 +78,26 @@ const ready=async()=>{const p=await mk(false),day=n=>p.evaluate(n=>{const d=new 
  await p.click('nav button >> nth=2');assert.equal(await p.inputValue('#mt'),'18:30');
  const C='[aria-label="Change time for step 1 of Lemon roast chicken"]';await p.click(C);await p.fill('#stm','25');await p.press('#stm','Tab');assert.equal(await p.textContent('.big'),'4:30 PM');
  await p.selectOption('#pace','1.5');assert.match(await p.textContent(C),/^25 min/);await wide(p,'dtime');await shot(p,'dtime');assert.deepEqual(p.errs,[])};
-await Promise.all([withClaude(),without(),diets(),ready()]);
+const share=async()=>{const p=await mk(false);
+ await p.click('text=Weeknight beef chili');await p.fill('#rnote','Needs more heat 🌶 <b>x</b>');
+ await p.click('[aria-label="Edit step 2"]');await p.fill('#se-t','Brown the beef well.');await p.fill('#se-n','Use the big pot');await p.click('text=Move up');await p.click('.main:text("Done")');
+ let st=await p.locator('ol.list li').allTextContents();assert.match(st[0],/Brown the beef well\..*Use the big pot/s);assert.match(st[1],/Dice the onion/);
+ await p.click('text=Add a step');await p.click('.main:text("Done")');assert.equal(await p.locator('ol.list li').count(),3);
+ await p.click('text=Add a step');await p.fill('#se-t','Top with cheese.');await shot(p,'stepedit');await wide(p,'stepedit');await p.click('.main:text("Done")');assert.equal(await p.locator('ol.list li').count(),4);
+ await p.click('[aria-label="Edit step 2"]');await p.click('.del:text("Remove")');assert.equal(await p.locator('ol.list li').count(),3);await p.click('text=Undo');assert.equal(await p.locator('ol.list li').count(),4);
+ await p.click('[aria-label="More servings"]');
+ await p.click('text=Share');await p.waitForSelector('#pdfa');await shot(p,'share');await wide(p,'share');
+ const[dn]=await Promise.all([p.waitForEvent('download'),p.click('#pdfa')]);assert.equal(dn.suggestedFilename(),'Weeknight-beef-chili.pdf');const f=await dn.path();assert.equal(fs.readFileSync(f).subarray(0,5).toString(),'%PDF-');if(out)fs.copyFileSync(f,out+'/r.pdf');
+ const link=n=>p.evaluate(n=>{const d=JSON.parse(localStorage['recipe-organizer-1']).recipes.find(r=>r.name==='Weeknight beef chili');return __logic.makeLink(d,n)},n),l=await link(true);console.log('link length',l.length);
+ const g=await mk(false);await g.goto(l);await g.waitForSelector('text=Save to my recipes');const body=await g.textContent('main');assert.match(body,/Needs more heat 🌶 <b>x<\/b>/);assert.match(body,/Serves 7/);await wide(g,'incoming');await shot(g,'incoming');
+ await g.click('text=Save to my recipes');assert.equal(await g.inputValue('#rnote'),'Needs more heat 🌶 <b>x</b>');assert.equal(await g.inputValue('[data-serv]'),'7');
+ await g.goto(l);await g.click('text=Save to my recipes');assert.equal(await g.evaluate(()=>JSON.parse(localStorage['recipe-organizer-1']).recipes.length),6);
+ const h=await mk(false);await h.goto(await link(false));await h.waitForSelector('text=Save to my recipes');assert(!/big pot|more heat/.test(await h.textContent('main')));
+ await h.goto(l.slice(0,-40));await h.waitForSelector("text=This recipe link doesn't work");await h.click('text=Go to my recipes');
+ const bad=await h.evaluate(async()=>{const e=o=>'#r=j.'+btoa(JSON.stringify(o));const x=await __logic.readLink(e({v:1,n:'X',c:5,s:'9e9',p:'constructor',i:[['a','<b>','n',{}],5],t:[['t','x',1,9999,7]]}));return[x.cat,x.serves,x.pic??null,x.ings.length,x.ings[0].u,x.steps[0].min,x.steps[0].oven,await __logic.readLink('#r=z.AAAA'),await __logic.readLink('#r=')]});assert.deepEqual(bad,['Other',100,null,1,'',5,600,null,null]);
+ // the PDF can be added back in as a recipe
+ await h.click('text=Add a recipe');await h.setInputFiles('#file',{name:'r.pdf',mimeType:'application/pdf',buffer:fs.readFileSync(f)});await h.waitForSelector('.pages li');
+ await p.click('[aria-label="More servings"]');assert.equal(await p.locator('#sharebox').count(),0);
+ for(const x of[p,g,h])assert.deepEqual(x.errs,[])};
+await Promise.all([withClaude(),without(),diets(),ready(),share()]);
 await b.close();srv.close();console.log('all passed')})().catch(e=>{console.error(e);process.exit(1)});
