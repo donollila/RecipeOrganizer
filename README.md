@@ -11,9 +11,13 @@ Plain HTML and JavaScript, no build step. Recipes stay in the visitor's own brow
 ## Diet labels and swaps
 Labels (gluten free, vegetarian, vegan, dairy free, keto friendly) come from word rules in `RULES`, and swap ideas from `SWAPS`. They are a guide, not allergy advice. Keto goes by high-carb ingredients, not a carb count. The cook can override any label.
 
+## Sharing
+A shared link carries the whole recipe, compressed, after the `#`. Nothing is uploaded. `unpack` accepts only known fields, because links come from other people. Keep reading version 1 links if the format changes.
+
 ## Files
 - `index.html`: the whole app
 - `lib/pdf`: pdf.js 3.11.174 (Apache 2.0)
+- `lib/jspdf`: jsPDF 4.2.1 (MIT)
 - `lib/tesseract`: Tesseract.js 7 and English data (Apache 2.0)
 - `test/app.test.js`: run `node test/app.test.js` with Playwright installed
 
