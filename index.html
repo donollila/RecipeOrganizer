@@ -226,7 +226,10 @@ const dur=m=>{m=Math.round(m);const h=Math.floor(m/60);return h?h+' hr'+(m%60?' 
 const total=r=>r.steps.reduce((a,s)=>a+s.min,0),hands=r=>r.steps.reduce((a,s)=>a+(s.hands?s.min:0),0);
 const clock=d=>d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
 const dayName=d=>{const t=new Date(),x=iso(d);if(x===iso(t))return'today';t.setDate(t.getDate()+1);if(x===iso(t))return'tomorrow';return d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})};
-const serve=()=>{const[y,m,d]=D.meal.date.split('-').map(Number),[h,n]=D.meal.time.split(':').map(Number);return new Date(y,m-1,d,h,n)};
+const when=(date,time)=>{const[y,m,d]=date.split('-').map(Number),[h,n]=time.split(':').map(Number);return new Date(y,m-1,d,h,n)};
+const serve=()=>when(D.meal.date,D.meal.time);
+/* each recipe keeps its own ready time; until one is set it follows the dinner plan. A day that has passed becomes today. */
+const readyOf=r=>{const x=r.ready||D.meal,t=iso(new Date());return{date:x.date<t?t:x.date,time:x.time}};
 const at=min=>new Date(serve().getTime()+min*6e4);
 const meal=()=>D.meal.items.map(i=>({...i,r:rec(i.id)})).filter(i=>i.r);
 const sched=()=>plan(meal().map(i=>({id:i.id,name:i.r.name,steps:i.r.steps})),D.meal.pace);
@@ -264,6 +267,13 @@ function aboutBox(r){
   return`<section class="f" style="margin-bottom:28px"><div><h2>My rating</h2>${seg('rate',RATE,r.rate)}</div><div><h2>Difficulty</h2>${seg('level',LEVEL,levelOf(r))}${r.level?'':'<p class="soft sm" style="margin-top:6px">A guess from the steps. Tap to set your own.</p>'}</div>
   <label style="font:inherit"><h2>Category</h2><select id="rcat">${allCats().map(c=>`<option${c===r.cat?' selected':''}>${esc(c)}</option>`).join('')}<option value="+new">New category</option></select></label>${V.newcat?`<form class="row" data-f="cat" style="flex-wrap:nowrap"><input id="ncat" maxlength="30" placeholder="Name your category" aria-label="New category name"><button class="main">Add</button></form>`:''}</section>`;
 }
+function readyBox(r,pl){
+  const o=readyOf(r),end=when(o.date,o.time),t=m=>new Date(end.getTime()+m*6e4),st=t(pl[0].start),now=new Date(),e=new Date(Math.ceil((now.getTime()-pl[0].start*6e4)/3e5)*3e5);
+  return`<section class="f" style="gap:12px"><div class="g2"><label>Ready on<input id="rd" type="date" value="${o.date}"></label><label>Ready at<input id="rt" type="time" value="${o.time}"></label></div>
+  <div><p>Start ${esc(dayName(st))} at</p><p class="big" id="rstart">${clock(st)}</p></div>
+  ${now-st>6e4?`<div class="note" style="margin:0;background:var(--panel);color:var(--ink)"><p><b>That start time has passed.</b> If you start now, it's ready around ${clock(e)}.</p><div><button class="main" data-a="rshift" data-id="${e.getTime()}">Ready at ${clock(e)}</button></div></div>`:''}
+  ${inMeal(r.id)&&D.meal.items.length>1?'<p class="sm">This is for cooking it alone. The Dinner plan fits it around your other dishes.</p>':''}</section>`;
+}
 const LBL={yes:t=>t,check:t=>t+'?',no:t=>'Not '+t};
 function dietBox(r){
   const o=V.diet&&DIETS.find(x=>x[0]===V.diet),d=o&&diet(r,o[0]);
@@ -278,12 +288,12 @@ function ingRow(r,i,x,k){
   ${open?`<div class="swp">${swapsFor(i.n).map(([a,t])=>`<button class="out" data-a="swto" data-id="${esc(a)}">${esc(a)}${t?`<small>${esc(t)}</small>`:''}</button>`).join('')}<form class="row" data-f="sw" style="flex-wrap:nowrap"><input id="swn" placeholder="Something else" aria-label="Swap for something else"><button class="main">Swap</button></form>${i.sw?`<button class="del" data-a="swto" data-id="">Go back to ${esc(i.n)}</button>`:''}</div>`:''}</li>`;
 }
 function recipe(r){
-  const n=servesOf(r),k=n/r.serves;
+  const n=servesOf(r),k=n/r.serves,pl=plan([{id:r.id,name:r.name,steps:r.steps}],D.meal.pace),o=readyOf(r),end=when(o.date,o.time).getTime();
   return`<header class="top"><div class="w"><div class="row sp"><button class="out" data-a="back">Back</button><div class="row"><button class="out" data-a="fav" aria-pressed="${r.fav}">${r.fav?'Favorite: yes':'Add to favorites'}</button><button class="out" data-a="edit">Edit</button></div></div>
   <div class="row" style="flex-wrap:nowrap;gap:18px"><div style="flex:0 0 min(36%,220px)">${pic(r)}</div><div class="f" style="gap:8px"><h1>${esc(r.name)}</h1><p>${dur(total(r))} in all, ${dur(hands(r))} of it hands-on.</p><p>${esc([r.cat,levelOf(r),r.rate].filter(Boolean).join(', '))}</p></div></div>
-  <div class="row"><button class="main" data-a="tomeal">${inMeal(r.id)?'Take out of dinner':'Add to dinner'}</button>${inMeal(r.id)?'':`<button class="out" data-a="toshop">${D.shop.some(s=>s.id===r.id)?'Take off grocery list':'Groceries only'}</button>`}</div></div></header>
+  <div class="row"><button class="main" data-a="tomeal">${inMeal(r.id)?'Take out of dinner':'Add to dinner'}</button>${inMeal(r.id)?'':`<button class="out" data-a="toshop">${D.shop.some(s=>s.id===r.id)?'Take off grocery list':'Groceries only'}</button>`}</div>${readyBox(r,pl)}</div></header>
   <div class="w two"><section>${dietBox(r)}<h2>Ingredients</h2><div class="row sp" style="margin-top:10px"><b>Servings</b>${stepper(r.id,n)}</div>${k===1?'':`<p class="soft sm">Amounts changed from the ${r.serves} servings in the recipe. Cooking times and any amounts inside the steps stay as written. <button data-a="asis" data-id="${esc(r.id)}" style="text-decoration:underline;padding:0 4px">Back to ${r.serves}</button></p>`}<ul class="list" style="margin-top:8px">${r.ings.map((i,x)=>ingRow(r,i,x,k)).join('')}</ul></section>
-  <section><h2>Steps</h2>${r.ings.some(i=>i.sw)?`<div class="note" style="border-color:var(--line)"><p>The steps still use the original names. ${r.ings.filter(i=>i.sw).map(i=>`For ${esc(bare(i.n))}, use ${esc(i.sw)}.`).join(' ')}</p></div>`:''}<ol class="list" style="margin-top:8px">${r.steps.map((s,i)=>`<li><span class="num">${i+1}</span><span>${esc(s.t)}<br><span class="soft sm">${dur(s.min)}, ${s.hands?'hands-on':'hands-off'}${s.est?' (estimated)':''}</span></span></li>`).join('')}</ol>
+  <section><h2>Steps</h2>${r.ings.some(i=>i.sw)?`<div class="note" style="border-color:var(--line)"><p>The steps still use the original names. ${r.ings.filter(i=>i.sw).map(i=>`For ${esc(bare(i.n))}, use ${esc(i.sw)}.`).join(' ')}</p></div>`:''}<ol class="list" style="margin-top:8px">${r.steps.map((s,i)=>`<li><span class="num">${i+1}</span><span>${esc(s.t)}<br><b class="sm">${clock(new Date(end+pl[i].start*6e4))}</b> <span class="soft sm">${dur(pl[i].end-pl[i].start)}, ${s.hands?'hands-on':'hands-off'}${s.est?' (estimated)':''}</span></span></li>`).join('')}</ol>
   <div style="margin-top:28px">${aboutBox(r)}</div><div class="orig" id="orig"></div><button class="del" data-a="del" style="margin:18px 0 0 -14px">Delete recipe</button></section></div>`;
 }
 function groceries(){
@@ -434,6 +444,7 @@ const A={
   out:id=>{const o=D.meal.items;D.meal.items=o.filter(i=>i.id!==id);save();draw();toast('Taken out of dinner.',()=>D.meal.items=o)},
   serv:(id,b)=>{const r=rec(id);setServes(r,servesOf(r)+ +b.dataset.d)},asis:id=>{const r=rec(id);setServes(r,r.serves)},
   done:id=>{D.meal.done[id]=!D.meal.done[id];save();draw()},restart:()=>{D.meal.done={};save();draw()},
+  rshift:id=>{const d=new Date(+id);rec(V.id).ready={date:iso(d),time:pad(d.getHours())+':'+pad(d.getMinutes())};save();draw()},
   shift:id=>{const d=new Date(+id);D.meal.date=iso(d);D.meal.time=pad(d.getHours())+':'+pad(d.getMinutes());save();draw(true)},
   got:id=>{D.got[id]=!D.got[id];save();draw()},untick:()=>{const o=D.got;D.got={};save();draw();toast('Ticks cleared.',()=>D.got=o)},
   xdel:id=>{D.extra=D.extra.filter(e=>e.id!==id);save();draw()},
@@ -465,6 +476,7 @@ document.addEventListener('input',e=>{const t=e.target;if(t.tagName==='TEXTAREA'
   else if(t.dataset.s){const s=D.draft.steps[t.dataset.i];s[t.dataset.s]=t.type==='checkbox'?t.checked:t.value;if(t.dataset.s==='min')s.est=false;save()}});
 document.addEventListener('change',e=>{const t=e.target;
   if(t.id==='file'&&t.files.length)stage([...t.files]);
+  else if((t.id==='rd'||t.id==='rt')&&t.value){const r=rec(V.id);r.ready={...readyOf(r),[t.id==='rd'?'date':'time']:t.value};save();draw()}
   else if(t.id==='md'&&t.value){D.meal.date=t.value;save();draw()}
   else if(t.id==='mt'&&t.value){D.meal.time=t.value;save();draw()}
   else if(t.dataset.filter){V[t.dataset.filter]=t.value;draw()}
@@ -472,7 +484,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.dataset.serv)setServes(rec(t.dataset.serv),t.value||rec(t.dataset.serv).serves);
   else if(t.id==='pace'){D.meal.pace=+t.value;save();draw()}});
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(IC[h])go(h)});
-setInterval(()=>{if(V.tab==='dinner'&&!/INPUT|SELECT/.test(document.activeElement?.tagName))draw()},30000);
+setInterval(()=>{if((V.tab==='dinner'||V.tab==='recipe')&&!/INPUT|SELECT/.test(document.activeElement?.tagName))draw()},30000);
 if(D.draft?.isNew)V.tab='edit';
 draw();
 }

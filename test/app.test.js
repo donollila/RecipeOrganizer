@@ -63,5 +63,13 @@ const diets=async()=>{const p=await mk(false);await p.click('text=Banana bread')
  await p.selectOption('#sort','rate');assert.deepEqual((await names()).slice(0,2),['Weeknight beef chili','Garlic mashed potatoes']);await p.selectOption('#fr','none');assert.equal((await names()).length,3);await p.selectOption('#fr','');await p.selectOption('#fl','Hard');assert.deepEqual(await names(),['Weeknight beef chili']);
  await p.click('text=Weeknight');await p.click('text=Edit');await p.fill('#e-name','Chili');await p.click('text=Save recipe');await p.reload();assert.match(await p.textContent('.card:has-text("Chili")'),/Great, Hard/);
  await wide(p,'list');await shot(p,'list');await p.click('text=Banana loaf');await p.click('.diets button >> nth=1');await p.click('text=Mark as not vegetarian');assert.match(await p.textContent('.note'),/yourself/);assert.deepEqual(p.errs,[])};
-await Promise.all([withClaude(),without(),diets()]);
+const ready=async()=>{const p=await mk(false),day=n=>p.evaluate(n=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')},n),set=async(i,v)=>{await p.fill(i,v);await p.dispatchEvent(i,'change')};
+ await p.click('text=Banana bread');await set('#rd',await day(2));await set('#rt','17:00');assert.equal(await p.textContent('#rstart'),'3:25 PM');
+ const steps=await p.locator('ol.list li').allTextContents();assert.match(steps[1],/3:40 PM/);assert.match(steps[2],/4:40 PM/);await wide(p,'ready');await shot(p,'ready');
+ await p.reload();await p.click('text=Weeknight beef chili');assert.notEqual(await p.inputValue('#rd'),await day(2));
+ await p.click('nav button >> nth=0');await p.click('text=Banana bread');assert.equal(await p.inputValue('#rt'),'17:00');
+ await set('#rt','00:30');assert.equal(await p.textContent('#rstart'),'10:55 PM');
+ await set('#rd',await day(0));await p.click('text=/^Ready at \\d/');assert.equal(await p.locator('header .note').count(),0);
+ await p.click('nav button >> nth=2');assert.equal(await p.inputValue('#mt'),'18:30');assert.deepEqual(p.errs,[])};
+await Promise.all([withClaude(),without(),diets(),ready()]);
 await b.close();srv.close();console.log('all passed')})().catch(e=>{console.error(e);process.exit(1)});
