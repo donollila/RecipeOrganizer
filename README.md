@@ -8,6 +8,9 @@ Plain HTML and JavaScript, no build step. Recipes stay in the visitor's own brow
 - **Opened in Claude:** Claude reads the pages, on the viewer's own Claude plan.
 - **Opened anywhere else:** the page reads printed text on the device with Tesseract, then sorts it with simple rules (`parseText`). It is free and private but less accurate, and it can't read handwriting.
 
+## Diet labels and swaps
+Labels (gluten free, vegetarian, vegan, dairy free, keto friendly) come from word rules in `RULES`, and swap ideas from `SWAPS`. They are a guide, not allergy advice. Keto goes by high-carb ingredients, not a carb count. The cook can override any label.
+
 ## Files
 - `index.html`: the whole app
 - `lib/pdf`: pdf.js 3.11.174 (Apache 2.0)
