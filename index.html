@@ -56,6 +56,7 @@ ul,ol{margin:0;padding:0;list-style:none}.list li{padding:11px 0;border-bottom:1
 .gl{color:var(--hot);font-weight:600}.swb{margin:-10px 0;color:var(--ok);padding:8px 4px}.swp{flex:1 0 100%;display:grid;gap:8px}.swp .out{text-align:left}.swp small{display:block;font-weight:500;color:var(--soft)}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden}.seg button{border-radius:0}.seg button+button{border-left:1.5px solid var(--line)}.seg .on{background:var(--ok);color:var(--bg)}
 .fl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:6px}.fs{font-size:14px}
+.tb{color:var(--ok);padding:4px 0;font-size:15px;text-align:left}.tbx{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 #toast{position:fixed;left:50%;bottom:92px;translate:-50% 0;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;gap:8px;z-index:9;width:max-content;max-width:calc(100% - 32px);min-height:48px}#toast[hidden]{display:none}
 .f{display:grid;gap:16px}.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 </style></head><body>
@@ -103,7 +104,7 @@ function plan(dishes,pace=1){
   for(;;){
     const left=p=>p.d.steps.slice(0,p.i+1).reduce((a,s)=>a+s.min,0);
     const p=ptr.filter(p=>p.i>=0).sort((a,b)=>b.end-a.end||left(b)-left(a))[0];if(!p)break;
-    const s=p.d.steps[p.i],dur=Math.max(1,Math.round(s.hands?s.min*pace:s.min));let e=p.end;
+    const s=p.d.steps[p.i],dur=Math.max(1,Math.round(s.hands&&s.orig==null?s.min*pace:s.min));let e=p.end;
     if(s.hands){for(const b of busy){if(e-dur>=b[1])break;if(b[0]<e)e=b[0]}busy.push([e-dur,e]);busy.sort((a,b)=>b[0]-a[0])}
     out.push({dish:p.d.id,name:p.d.name,i:p.i,s,start:e-dur,end:e,hold:p.i===p.d.steps.length-1?-e:0});
     p.end=e-dur;p.i--;
@@ -274,6 +275,12 @@ function readyBox(r,pl){
   ${now-st>6e4?`<div class="note" style="margin:0;background:var(--panel);color:var(--ink)"><p><b>That start time has passed.</b> If you start now, it's ready around ${clock(e)}.</p><div><button class="main" data-a="rshift" data-id="${e.getTime()}">Ready at ${clock(e)}</button></div></div>`:''}
   ${inMeal(r.id)&&D.meal.items.length>1?'<p class="sm">This is for cooking it alone. The Dinner plan fits it around your other dishes.</p>':''}</section>`;
 }
+/* the cook's own time for a step; s.orig keeps the recipe's minutes */
+const setMin=(k,n)=>{const[id,i]=k.split(':'),s=rec(id).steps[i],was=s.orig??s.min;n=clampInt(n,1,2880,was);s.min=n;if(n===was)delete s.orig;else s.orig=was;save();draw()};
+function timeBox(r,i,label){
+  const s=r.steps[i],k=r.id+':'+i,open=V.st===k;
+  return`<button class="tb" data-a="st" data-id="${esc(k)}" aria-expanded="${open}" aria-label="Change time for step ${i+1} of ${esc(r.name)}">${label}${open?'':', change'}</button>${s.orig!=null?`<span class="soft sm" style="display:block">Your time. The recipe says ${dur(s.orig)}.</span>`:''}${open?`<span class="tbx"><span class="step"><button data-a="stmin" data-id="${esc(k)}" data-d="-1" aria-label="Less time">−</button><input id="stm" data-stm="${esc(k)}" type="number" inputmode="numeric" min="1" max="2880" aria-label="Minutes" value="${s.min}"><button data-a="stmin" data-id="${esc(k)}" data-d="1" aria-label="More time">+</button></span><span class="sm">minutes</span>${s.orig!=null?`<button class="del" data-a="stback" data-id="${esc(k)}">Use ${dur(s.orig)}</button>`:''}<button data-a="st" data-id="${esc(k)}">Done</button></span>`:''}`;
+}
 const LBL={yes:t=>t,check:t=>t+'?',no:t=>'Not '+t};
 function dietBox(r){
   const o=V.diet&&DIETS.find(x=>x[0]===V.diet),d=o&&diet(r,o[0]);
@@ -293,7 +300,7 @@ function recipe(r){
   <div class="row" style="flex-wrap:nowrap;gap:18px"><div style="flex:0 0 min(36%,220px)">${pic(r)}</div><div class="f" style="gap:8px"><h1>${esc(r.name)}</h1><p>${dur(total(r))} in all, ${dur(hands(r))} of it hands-on.</p><p>${esc([r.cat,levelOf(r),r.rate].filter(Boolean).join(', '))}</p></div></div>
   <div class="row"><button class="main" data-a="tomeal">${inMeal(r.id)?'Take out of dinner':'Add to dinner'}</button>${inMeal(r.id)?'':`<button class="out" data-a="toshop">${D.shop.some(s=>s.id===r.id)?'Take off grocery list':'Groceries only'}</button>`}</div>${readyBox(r,pl)}</div></header>
   <div class="w two"><section>${dietBox(r)}<h2>Ingredients</h2><div class="row sp" style="margin-top:10px"><b>Servings</b>${stepper(r.id,n)}</div>${k===1?'':`<p class="soft sm">Amounts changed from the ${r.serves} servings in the recipe. Cooking times and any amounts inside the steps stay as written. <button data-a="asis" data-id="${esc(r.id)}" style="text-decoration:underline;padding:0 4px">Back to ${r.serves}</button></p>`}<ul class="list" style="margin-top:8px">${r.ings.map((i,x)=>ingRow(r,i,x,k)).join('')}</ul></section>
-  <section><h2>Steps</h2>${r.ings.some(i=>i.sw)?`<div class="note" style="border-color:var(--line)"><p>The steps still use the original names. ${r.ings.filter(i=>i.sw).map(i=>`For ${esc(bare(i.n))}, use ${esc(i.sw)}.`).join(' ')}</p></div>`:''}<ol class="list" style="margin-top:8px">${r.steps.map((s,i)=>`<li><span class="num">${i+1}</span><span>${esc(s.t)}<br><b class="sm">${clock(new Date(end+pl[i].start*6e4))}</b> <span class="soft sm">${dur(pl[i].end-pl[i].start)}, ${s.hands?'hands-on':'hands-off'}${s.est?' (estimated)':''}</span></span></li>`).join('')}</ol>
+  <section><h2>Steps</h2>${r.ings.some(i=>i.sw)?`<div class="note" style="border-color:var(--line)"><p>The steps still use the original names. ${r.ings.filter(i=>i.sw).map(i=>`For ${esc(bare(i.n))}, use ${esc(i.sw)}.`).join(' ')}</p></div>`:''}<ol class="list" style="margin-top:8px">${r.steps.map((s,i)=>`<li><span class="num">${i+1}</span><span>${esc(s.t)}<br><b class="sm">${clock(new Date(end+pl[i].start*6e4))}</b> <span class="soft sm">${s.hands?'hands-on':'hands-off'}${s.est&&s.orig==null?', estimated':''}</span><br>${timeBox(r,i,dur(pl[i].end-pl[i].start))}</span></li>`).join('')}</ol>
   <div style="margin-top:28px">${aboutBox(r)}</div><div class="orig" id="orig"></div><button class="del" data-a="del" style="margin:18px 0 0 -14px">Delete recipe</button></section></div>`;
 }
 function groceries(){
@@ -321,7 +328,7 @@ function dinner(){
   <div class="w"><div class="axis">${[0,.5,1].map(f=>`<span style="left:${f*100}%">${clock(at(a+span*f))}</span>`).join('')}</div>
   ${m.map(i=>`<div class="lane">${esc(i.r.name)}<div class="bar">${pl.filter(p=>p.dish===i.id).map(p=>`<i class="${p.s.hands?'h':''}" title="${esc(clock(at(p.start))+' '+p.s.t)}" style="left:${x(p.start)}%;width:${(p.end-p.start)/span*100}%"></i>`).join('')}${nm>a&&nm<0?`<u style="left:${x(nm)}%"></u>`:''}</div></div>`).join('')}
   <div class="key"><span><i class="h"></i>You're working</span><span><i></i>It cooks by itself</span></div>${notes.join('')}
-  <div class="two" style="margin-top:28px">${dishes}<section><div class="row sp"><h2>What to do, and when</h2>${begun?'<button data-a="restart">Start over</button>':''}</div><ol class="list">${pl.map(p=>{const k=p.dish+':'+p.i,d=D.meal.done[k];return`<li class="${d?'done':''} ${p===nxt?'cur':''}"><button class="tick" role="checkbox" aria-checked="${!!d}" aria-label="Done" data-a="done" data-id="${esc(k)}"></button><span class="when">${clock(at(p.start))}</span><span style="flex:1"><span class="t">${esc(p.s.t)}</span><br><span class="soft sm">${esc(p.name)}, ${dur(p.end-p.start)}${p.s.hands?'':', hands-off'}</span></span></li>`}).join('')}<li><span class="when" style="flex-basis:112px;padding-left:38px">${clock(serve())}</span><b>Dinner is ready</b></li></ol></section></div></div>`;
+  <div class="two" style="margin-top:28px">${dishes}<section><div class="row sp"><h2>What to do, and when</h2>${begun?'<button data-a="restart">Start over</button>':''}</div><ol class="list">${pl.map(p=>{const k=p.dish+':'+p.i,d=D.meal.done[k];return`<li class="${d?'done':''} ${p===nxt?'cur':''}"><button class="tick" role="checkbox" aria-checked="${!!d}" aria-label="Done" data-a="done" data-id="${esc(k)}"></button><span class="when">${clock(at(p.start))}</span><span style="flex:1"><span class="t">${esc(p.s.t)}</span><br><span class="soft sm">${esc(p.name)}${p.s.hands?'':', hands-off'}</span><br>${timeBox(rec(p.dish),p.i,dur(p.end-p.start))}</span></li>`}).join('')}<li><span class="when" style="flex-basis:112px;padding-left:38px">${clock(serve())}</span><b>Dinner is ready</b></li></ol></section></div></div>`;
 }
 function add(){
   return`<header class="top"><div class="w"><div><button class="out" data-a="back">Back</button></div><h1>Add a recipe</h1>
@@ -357,7 +364,7 @@ function draw(top){
 }
 const keepPages=()=>putPics('staged',V.pages);
 getPics('staged').then(a=>{if(a.length&&!V.pages.length){V.pages=a;if(V.tab==='add')draw()}});
-const go=(tab,id)=>{V.tab=tab;V.diet=V.sw=V.newcat=null;V.id=id??V.id;V.err='';try{history.replaceState(null,'','#'+(IC[tab]?tab:'recipes'))}catch(e){}draw(true)};
+const go=(tab,id)=>{V.tab=tab;V.diet=V.sw=V.newcat=V.st=null;V.id=id??V.id;V.err='';try{history.replaceState(null,'','#'+(IC[tab]?tab:'recipes'))}catch(e){}draw(true)};
 
 /* ---------- reading photos, PDFs and text ---------- */
 const RULE=`You turn a recipe into data for a cooking app. Copy what is written. Do not invent ingredients or change amounts. If something is unreadable, write [?] in its place.
@@ -430,6 +437,8 @@ const thumb=async d=>{const i=await loadImg(await blob(d));const s=Math.min(i.na
 const A={
   rate:id=>{const r=rec(V.id);r.rate=r.rate===id?undefined:id;save();draw()},level:id=>{const r=rec(V.id);r.level=r.level===id?undefined:id;save();draw()},
   nofilter:()=>{Object.assign(V,{q:'',cat:'All',fd:'',fr:'',fl:''});draw()},
+  st:id=>{V.st=V.st===id?null:id;draw()},stback:id=>{const[a,i]=id.split(':');setMin(id,rec(a).steps[i].orig)},
+  stmin:(id,b)=>{const[a,i]=id.split(':'),m=rec(a).steps[i].min,d=+b.dataset.d,j=m+(d<0?-1:0)>=20?5:1;setMin(id,j===5?(d>0?Math.floor(m/5)*5+5:Math.ceil(m/5)*5-5):m+d)},
   diet:id=>{V.diet=V.diet===id?null:id;draw()},
   dset:id=>{const r=rec(V.id);r.diet={...r.diet,[V.diet]:id||undefined};save();draw()},
   sw:id=>{V.sw=V.sw===+id?null:+id;draw()},
@@ -473,7 +482,7 @@ document.addEventListener('input',e=>{const t=e.target;if(t.tagName==='TEXTAREA'
   if(t.id==='q'){V.q=t.value;draw();const q=$('#q');q.focus();q.setSelectionRange(q.value.length,q.value.length)}
   else if(t.id==='paste')V.paste=t.value;
   else if(t.dataset.e){D.draft[t.dataset.e]=t.value;save()}
-  else if(t.dataset.s){const s=D.draft.steps[t.dataset.i];s[t.dataset.s]=t.type==='checkbox'?t.checked:t.value;if(t.dataset.s==='min')s.est=false;save()}});
+  else if(t.dataset.s){const s=D.draft.steps[t.dataset.i];s[t.dataset.s]=t.type==='checkbox'?t.checked:t.value;if(t.dataset.s==='min'){s.est=false;delete s.orig}save()}});
 document.addEventListener('change',e=>{const t=e.target;
   if(t.id==='file'&&t.files.length)stage([...t.files]);
   else if((t.id==='rd'||t.id==='rt')&&t.value){const r=rec(V.id);r.ready={...readyOf(r),[t.id==='rd'?'date':'time']:t.value};save();draw()}
@@ -481,6 +490,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='mt'&&t.value){D.meal.time=t.value;save();draw()}
   else if(t.dataset.filter){V[t.dataset.filter]=t.value;draw()}
   else if(t.id==='rcat'){if(t.value==='+new'){V.newcat=true;draw();$('#ncat').focus()}else{V.newcat=null;rec(V.id).cat=t.value;save();draw()}}
+  else if(t.dataset.stm)setMin(t.dataset.stm,t.value)
   else if(t.dataset.serv)setServes(rec(t.dataset.serv),t.value||rec(t.dataset.serv).serves);
   else if(t.id==='pace'){D.meal.pace=+t.value;save();draw()}});
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(IC[h])go(h)});

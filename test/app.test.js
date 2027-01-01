@@ -70,6 +70,13 @@ const ready=async()=>{const p=await mk(false),day=n=>p.evaluate(n=>{const d=new 
  await p.click('nav button >> nth=0');await p.click('text=Banana bread');assert.equal(await p.inputValue('#rt'),'17:00');
  await set('#rt','00:30');assert.equal(await p.textContent('#rstart'),'10:55 PM');
  await set('#rd',await day(0));await p.click('text=/^Ready at \\d/');assert.equal(await p.locator('header .note').count(),0);
- await p.click('nav button >> nth=2');assert.equal(await p.inputValue('#mt'),'18:30');assert.deepEqual(p.errs,[])};
+ await set('#rd',await day(2));await set('#rt','17:00');
+ const B='[aria-label="Change time for step 1 of Banana bread"]';await p.click(B);await p.click('[aria-label="More time"]');assert.equal(await p.textContent('#rstart'),'3:24 PM');
+ await p.fill('#stm','40');await p.press('#stm','Tab');assert.equal(await p.textContent('#rstart'),'3:00 PM');await p.click('[aria-label="More time"]');assert.equal(await p.inputValue('#stm'),'45');await p.click('[aria-label="Less time"]');assert.equal(await p.inputValue('#stm'),'40');await wide(p,'time');await shot(p,'time');
+ assert.match(await p.textContent('ol.list'),/The recipe says 15 min/);await p.reload();await p.click('text=Banana bread');assert.equal(await p.textContent('#rstart'),'3:00 PM');
+ await p.click(B);await p.click('text=Use 15 min');assert.equal(await p.textContent('#rstart'),'3:25 PM');
+ await p.click('nav button >> nth=2');assert.equal(await p.inputValue('#mt'),'18:30');
+ const C='[aria-label="Change time for step 1 of Lemon roast chicken"]';await p.click(C);await p.fill('#stm','25');await p.press('#stm','Tab');assert.equal(await p.textContent('.big'),'4:30 PM');
+ await p.selectOption('#pace','1.5');assert.match(await p.textContent(C),/^25 min/);await wide(p,'dtime');await shot(p,'dtime');assert.deepEqual(p.errs,[])};
 await Promise.all([withClaude(),without(),diets(),ready()]);
 await b.close();srv.close();console.log('all passed')})().catch(e=>{console.error(e);process.exit(1)});
