@@ -40,5 +40,28 @@ const T=await mk(false);console.log(JSON.stringify(await T.evaluate(()=>[
  `Banana Muffins\nMakes 12\n3 ripe bananas\n1 1/2 cups flour\n1 egg\nPreheat oven to 350 degrees. Mash the bananas and stir in the rest. Bake for 20-25 minutes. Cool 10 minutes.`,
  `Slow Cooker Pork\n\nYou'll need:\n• 3 lb pork shoulder\n• Salt and pepper\n• 1 cup BBQ sauce\n\nMethod\nRub the pork with salt and pepper.\n\nCook on low for 8 hours.\n\nShred and toss with sauce.\n\nNotes\nFreezes well.`].map(__logic.parseText)),null,1));
 const s=await mk(false,2,{viewport:{width:360,height:700}});for(const i of[0,1,2]){await s.click('nav button >> nth='+i);await wide(s,i)}
-await Promise.all([withClaude(),without()]);
+// diet rules: [ingredient lines, gf, veg, vegan, df, keto]
+const J=await T.evaluate(()=>[
+ ['2 cups flour|1 egg','no yes no yes no'],['1 cup almond flour|2 eggs|1/4 cup butter','yes yes no no yes'],['1 lb ground beef|1 tbsp soy sauce','no no no yes yes'],
+ ['1 eggplant|2 tbsp olive oil|1 butternut squash','yes yes yes yes check'],['1 cup coconut milk|1 tbsp peanut butter|1 lb green beans','yes yes yes yes yes'],['2 cups chicken broth|1 cup rice','check no no yes no'],
+ ['2 cups vegetable broth|1 cauliflower','check yes yes yes yes'],['1 cup oats|2 tbsp honey','check yes no yes no'],['6 corn tortillas|1 tsp sugar','yes yes yes yes no'],['1 tsp sugar|1 lb salmon','yes no no yes check'],
+ ['1 cup buckwheat groats|1 cup gluten-free pasta','yes yes yes yes no'],['4 hamburger buns|4 veggie burgers','no yes check check no'],['1 cup [?]','check check check check check'],['1 stick butter|8 oz oyster mushrooms','yes yes no no yes']
+].map(([l,w])=>{const r={serves:4,ings:l.split('|').map(__logic.parseIng)},g=['gf','veg','vegan','df','keto'].map(d=>__logic.diet(r,d).state).join(' ');return g===w?'':l+': got '+g+', want '+w}).filter(Boolean));
+console.log(J);assert.equal(J.length,0);
+const gf=await T.evaluate(()=>['flour','bread flour','panko breadcrumbs','soy sauce','spaghetti','egg noodles','couscous','pizza dough','beer','chicken broth','flour tortillas','hamburger buns','rolled oats','graham crackers'].flatMap(n=>__logic.swapsFor(n).map(s=>s[0])).filter(s=>__logic.judge('gf',s)!=='ok'));assert.deepEqual(gf,[],'a suggested swap still has gluten');
+const diets=async()=>{const p=await mk(false);await p.click('text=Banana bread');assert.match(await p.textContent('.diets'),/Not gluten free/);await shot(p,'diet0');
+ await p.click('.diets >> text=Not gluten free');await p.click('text=Swap them all');assert.match(await p.textContent('.list'),/gluten-free 1-to-1 flour/);assert.equal(await p.locator('.diets .d-yes:has-text("Gluten free")').count(),1);
+ await p.click('[aria-label="Swap sugar"]');await p.fill('#swn','monk fruit sweetener');await p.press('#swn','Enter');assert.match(await p.textContent('.list'),/instead of sugar/);
+ await p.click('[aria-label="Swap flour"]');await wide(p,'diet');await shot(p,'diet');
+ await p.click('text=Groceries only');await p.click('text=Edit');await p.fill('#e-name','Banana loaf');await p.click('text=Save recipe');assert.match(await p.textContent('.list'),/gluten-free 1-to-1 flour/);
+ await p.click('nav button >> nth=1');const g=await p.textContent('main');assert.match(g,/gluten-free 1-to-1 flour 1½ cups/);assert.match(g,/monk fruit/);
+ await p.click('nav button >> nth=0');await p.selectOption('#fd','gf');assert(await p.locator('.card:has-text("Banana loaf")').count());await p.selectOption('#fd','keto');assert.equal(await p.locator('.card:has-text("Banana loaf")').count(),0);await p.selectOption('#fd','');
+ const names=()=>p.locator('.card b').allTextContents(),back=()=>p.click('nav button >> nth=0');
+ await p.click('text=Weeknight beef chili');await p.click('.seg >> text=Great');await p.click('.seg >> text=Hard');await p.selectOption('#rcat','+new');await p.fill('#ncat','Game day <b>');await p.press('#ncat','Enter');assert.equal(await p.inputValue('#rcat'),'Game day <b>');await shot(p,'about');
+ await back();await p.click('text=Garlic mashed');await p.click('.seg >> text=Good');await back();
+ await p.fill('#q','game');assert.deepEqual(await names(),['Weeknight beef chili']);await p.fill('#q','great hard beef');assert.equal((await names()).length,1);await p.fill('#q','zzz');await p.click('text=Clear search');assert.equal((await names()).length,5);
+ await p.selectOption('#sort','rate');assert.deepEqual((await names()).slice(0,2),['Weeknight beef chili','Garlic mashed potatoes']);await p.selectOption('#fr','none');assert.equal((await names()).length,3);await p.selectOption('#fr','');await p.selectOption('#fl','Hard');assert.deepEqual(await names(),['Weeknight beef chili']);
+ await p.click('text=Weeknight');await p.click('text=Edit');await p.fill('#e-name','Chili');await p.click('text=Save recipe');await p.reload();assert.match(await p.textContent('.card:has-text("Chili")'),/Great, Hard/);
+ await wide(p,'list');await shot(p,'list');await p.click('text=Banana loaf');await p.click('.diets button >> nth=1');await p.click('text=Mark as not vegetarian');assert.match(await p.textContent('.note'),/yourself/);assert.deepEqual(p.errs,[])};
+await Promise.all([withClaude(),without(),diets()]);
 await b.close();srv.close();console.log('all passed')})().catch(e=>{console.error(e);process.exit(1)});
