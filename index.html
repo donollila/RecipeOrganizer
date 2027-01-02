@@ -87,10 +87,11 @@ const AISLES=['Produce','Meat and fish','Dairy and eggs','Bakery','Pantry','Spic
 const AG=[['Frozen',/frozen|ice cream/],['Bakery',/gluten-free bread$|corn tortilla/],['Pantry',/tamari|coconut aminos|corn flakes|quinoa|breadcrumb/],['Meat and fish',/tofu/],['Spices',/\b(salt|pepper(corn)?s?$|cumin|paprika|cinnamon|nutmeg|chili powder|oregano|dried|spice|vanilla|cayenne|turmeric|curry powder|bay lea)/],['Pantry',/broth|stock|canned|\bcan\b|tomato (paste|sauce)|crushed tomato|flour|sugar|oil|vinegar|rice|pasta|noodle|beans?, |kidney|black bean|lentil|baking|honey|soy sauce|mustard|almond|walnut|pecan|nut\b|oats|cocoa|chocolate|mayo|ketchup|syrup/],['Meat and fish',/chicken|beef|pork|turkey|sausage|bacon|ham\b|lamb|salmon|shrimp|fish|cod|tuna|steak/],['Dairy and eggs',/milk|butter|cream|cheese|yogurt|egg(s)?$|parmesan|cheddar|mozzarella/],['Bakery',/bread|bun|roll|tortilla|pita|bagel/],['Produce',/onion|garlic|potato|carrot|celery|lemon|lime|lettuce|spinach|kale|broccoli|green bean|pepper|tomato|banana|apple|berr|herb|thyme|rosemary|parsley|cilantro|basil|ginger|mushroom|zucchini|squash|avocado|cucumber|scallion|shallot|cabbage|corn/]];
 const aisle=n=>(AG.find(([,r])=>r.test(n.toLowerCase()))||['Other'])[0];
 /* picks: [{r:recipe,serves}] -> merged shopping lines */
-function shop(picks){
+/* gone: {item key: [recipe ids]} whose share of that item was cleared from the list */
+function shop(picks,gone={}){
   const m=new Map();
   for(const{r,serves}of picks)for(const i of r.ings){
-    const nm=now_(i),k=key(nm);if(!k||/^(cold |hot |warm |boiling |ice )?water$/.test(k))continue;
+    const nm=now_(i),k=key(nm);if(!k||/^(cold |hot |warm |boiling |ice )?water$/.test(k)||gone[k]?.includes(r.id))continue;
     const e=m.get(k)||{k,n:bare(nm),a:i.sw?aisle(nm):i.a||aisle(nm),sums:{},from:[]};
     if(!e.from.includes(r.name))e.from.push(r.name);
     if(i.q!=null){const d=U[i.u],g=d?d[0]:'_'+i.u;e.sums[g]=(e.sums[g]||0)+i.q*(d?d[1]:1)*serves/r.serves}
@@ -215,6 +216,7 @@ if(D.meal.date<iso(new Date())){D.meal.date=iso(new Date());D.meal.done={}}
 /* anything saved makes an open share panel out of date, so close it */
 const shut=()=>{if(sh){if(sh.url)URL.revokeObjectURL(sh.url);sh=null;$('#sharebox')?.remove()}};
 const save=()=>{shut();try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){toast('This browser is not saving. Changes last until you close the page.')}};
+D.gone??={};
 let V={pages:[],tab:'recipes',id:null,q:'',cat:'All',fd:'',fr:'',fl:'',sort:'new',busy:'',err:''};
 if(['groceries','dinner'].includes(location.hash.slice(1)))V.tab=location.hash.slice(1);
 /* photos live in IndexedDB so large pictures don't fill localStorage */
@@ -372,11 +374,12 @@ function recipe(r){
   <button class="out" data-a="seadd" style="margin-top:14px">Add a step</button><label style="margin:28px 0;font:inherit"><h2>My notes</h2><textarea id="rnote" data-rnote rows="2" placeholder="What worked, what to change next time">${esc(r.notes||'')}</textarea></label><div>${aboutBox(r)}</div><div class="orig" id="orig"></div><button class="del" data-a="del" style="margin:18px 0 0 -14px">Delete recipe</button></section></div>`;
 }
 function groceries(){
-  const pk=picks(),l=shop(pk),all=[...l,...D.extra.map(e=>({k:'x:'+e.id,n:e.n,amt:'',a:e.a,from:[],x:e.id}))],left=all.filter(i=>!D.got[i.k]).length;
-  return`<header class="top"><div class="w"><h1>Groceries</h1><p>${all.length?`${left} of ${all.length} still to get${pk.length?', for '+esc(pk.map(p=>p.r.name).join(', ')):''}.`:'Add a recipe to dinner and its ingredients show up here.'}</p>
-  <form class="row" data-f="extra" style="flex-wrap:nowrap"><input id="xn" placeholder="Add something else" aria-label="Add another item"><button class="main">Add</button></form></div></header>
-  <div class="w"><div style="columns:320px;column-gap:36px">${AISLES.map(a=>{const x=all.filter(i=>i.a===a);return x.length?`<section style="break-inside:avoid;margin-bottom:24px"><h2>${a}</h2><ul class="list">${x.map(i=>`<li class="${D.got[i.k]?'done':''}"><button class="tick" role="checkbox" aria-checked="${!!D.got[i.k]}" aria-label="Got ${esc(i.n)}" data-a="got" data-id="${esc(i.k)}"></button><span style="flex:1"><span class="t"><b>${esc(i.n)}</b>${i.amt?' '+esc(i.amt):''}</span>${i.from.length>1?`<br><span class="soft sm">${esc(i.from.join(', '))}</span>`:''}</span>${i.x?`<button data-a="xdel" data-id="${esc(i.x)}" style="margin:-10px 0" aria-label="Remove ${esc(i.n)}">Remove</button>`:''}</li>`).join('')}</ul></section>`:''}).join('')}</div>
-  ${all.length?`<div class="row"><button class="out" data-a="copy">Copy list</button><button data-a="untick">Clear the ticks</button></div>`:''}</div>`;
+  const pk=picks(),all=groc(),left=all.filter(i=>!D.got[i.k]).length,cleared=shop(pk).length>shop(pk,D.gone).length,clear=all.length?'<button class="out" data-a="clearall">Clear all</button>':'',back=cleared?'<button data-a="putback" style="text-decoration:underline;padding:0 4px">Bring back cleared items</button>':'';
+  return`<header class="top"><div class="w"><div class="row sp"><h1>Groceries</h1>${clear}</div><p>${all.length?`${left} of ${all.length} still to get${pk.length?', for '+esc(pk.map(p=>p.r.name).join(', ')):''}.`:cleared?'Your list is clear.':'Add a recipe to dinner and its ingredients show up here.'}${all.length?'':' '+back}</p>
+  <form class="row" data-f="extra" style="flex-wrap:nowrap"><input id="xn" placeholder="Add something else" aria-label="Add another item"><button class="main">Add</button></form>
+  <label class="chk"><input id="autoclear" type="checkbox" role="switch"${D.autoclear?' checked':''}>Clear items as I check them</label></div></header>
+  <div class="w"><div style="columns:320px;column-gap:36px">${AISLES.map(a=>{const x=all.filter(i=>i.a===a);return x.length?`<section style="break-inside:avoid;margin-bottom:24px"><h2>${a}</h2><ul class="list">${x.map(i=>`<li class="${D.got[i.k]?'done':''}"><button class="tick" role="checkbox" aria-checked="${!!D.got[i.k]}" aria-label="Got ${esc(i.n)}" data-a="got" data-id="${esc(i.k)}"></button><span style="flex:1"><span class="t"><b>${esc(i.n)}</b>${i.amt?' '+esc(i.amt):''}</span>${i.from.length>1?`<br><span class="soft sm">${esc(i.from.join(', '))}</span>`:''}</span><button data-a="gone" data-id="${esc(i.k)}" style="margin:-10px 0;width:44px;padding:0" aria-label="Remove ${esc(i.n)}">✕</button></li>`).join('')}</ul></section>`:''}).join('')}</div>
+  ${all.length?`<div class="row"><button class="out" data-a="copy">Copy list</button>${clear}${left<all.length?'<button data-a="untick">Uncheck all</button>':''}</div>${cleared?`<p class="sm" style="margin-top:14px">${back}</p>`:''}`:''}</div>`;
 }
 function dinner(){
   const m=meal(),pl=sched();
@@ -432,6 +435,15 @@ function draw(top){
 }
 const keepPages=()=>putPics('staged',V.pages);
 getPics('staged').then(a=>{if(a.length&&!V.pages.length){V.pages=a;if(V.tab==='add')draw()}});
+const groc=()=>[...shop(picks(),D.gone),...D.extra.map(e=>({k:'x:'+e.id,n:e.n,amt:'',a:e.a,from:[],x:e.id}))];
+/* take items off the list; returns a function that puts them back */
+function drop(keys){
+  const was=[D.gone,D.got,D.extra],g={...D.gone},t={...D.got},pk=picks();
+  for(const k of keys){delete t[k];if(!k.startsWith('x:'))g[k]=[...new Set([...(g[k]||[]),...pk.filter(p=>p.r.ings.some(i=>key(now_(i))===k)).map(p=>p.id)])]}
+  D.gone=g;D.got=t;D.extra=D.extra.filter(e=>!keys.includes('x:'+e.id));save();return()=>{[D.gone,D.got,D.extra]=was};
+}
+/* a recipe that is newly added needs all of its ingredients again */
+const fresh=r=>{for(const k in D.gone){D.gone[k]=D.gone[k].filter(x=>x!==r.id);if(!D.gone[k].length)delete D.gone[k]}for(const i of r.ings)delete D.got[key(now_(i))]};
 const go=(tab,id)=>{if(V.se!=null)tidy(rec(V.id));V.se=null;shut();V.tab=tab;V.diet=V.sw=V.newcat=V.st=null;V.id=id??V.id;V.err='';try{history.replaceState(null,'','#'+(IC[tab]?tab:'recipes'))}catch(e){}draw(true)};
 
 /* ---------- reading photos, PDFs and text ---------- */
@@ -527,16 +539,18 @@ const A={
   cat:id=>{V.cat=id;draw()},
   clear:()=>{const o=[D.recipes,D.meal.items];D.recipes=D.recipes.filter(r=>!r.sample);D.meal.items=D.meal.items.filter(i=>rec(i.id));Object.assign(V,{cat:'All',fd:'',fr:'',fl:'',q:''});save();draw();toast('Samples removed.',()=>{D.recipes=[...D.recipes,...o[0].filter(r=>r.sample)];D.meal.items=o[1]})},
   fav:()=>{const r=rec(V.id);r.fav=!r.fav;save();draw()},
-  tomeal:()=>{const r=rec(V.id);if(inMeal(r.id))A.out(r.id);else{D.meal.items.push({id:r.id,serves:servesOf(r)});save();draw();toast('Added to dinner and to your grocery list.')}},
-  toshop:()=>{const r=rec(V.id),h=D.shop.some(s=>s.id===r.id);D.shop=h?D.shop.filter(s=>s.id!==r.id):[...D.shop,{id:r.id,serves:servesOf(r)}];save();draw();toast(h?'Taken off the grocery list.':'Added to your grocery list.')},
+  tomeal:()=>{const r=rec(V.id);if(inMeal(r.id))A.out(r.id);else{if(!D.shop.some(s=>s.id===r.id))fresh(r);D.meal.items.push({id:r.id,serves:servesOf(r)});save();draw();toast('Added to dinner and to your grocery list.')}},
+  toshop:()=>{const r=rec(V.id),h=D.shop.some(s=>s.id===r.id);if(!h)fresh(r);D.shop=h?D.shop.filter(s=>s.id!==r.id):[...D.shop,{id:r.id,serves:servesOf(r)}];save();draw();toast(h?'Taken off the grocery list.':'Added to your grocery list.')},
   out:id=>{const o=D.meal.items;D.meal.items=o.filter(i=>i.id!==id);save();draw();toast('Taken out of dinner.',()=>D.meal.items=o)},
   serv:(id,b)=>{const r=rec(id);setServes(r,servesOf(r)+ +b.dataset.d)},asis:id=>{const r=rec(id);setServes(r,r.serves)},
   done:id=>{D.meal.done[id]=!D.meal.done[id];save();draw()},restart:()=>{D.meal.done={};save();draw()},
   rshift:id=>{const d=new Date(+id);rec(V.id).ready={date:iso(d),time:pad(d.getHours())+':'+pad(d.getMinutes())};save();draw()},
   shift:id=>{const d=new Date(+id);D.meal.date=iso(d);D.meal.time=pad(d.getHours())+':'+pad(d.getMinutes());save();draw(true)},
-  got:id=>{D.got[id]=!D.got[id];save();draw()},untick:()=>{const o=D.got;D.got={};save();draw();toast('Ticks cleared.',()=>D.got=o)},
-  xdel:id=>{D.extra=D.extra.filter(e=>e.id!==id);save();draw()},
-  copy:async()=>{const l=shop(picks()),t=AISLES.map(a=>{const x=[...l.filter(i=>i.a===a&&!D.got[i.k]).map(i=>'- '+i.n+(i.amt?', '+i.amt:'')),...D.extra.filter(e=>e.a===a&&!D.got['x:'+e.id]).map(e=>'- '+e.n)];return x.length?a+'\n'+x.join('\n'):''}).filter(Boolean).join('\n\n');try{await navigator.clipboard.writeText(t);toast('Copied. Paste it into a text or a note.')}catch(e){toast("This browser didn't allow copying.")}},
+  got:id=>{const n=groc().find(i=>i.k===id)?.n;if(D.autoclear){const u=drop([id]);draw();toast(n+' cleared.',u)}else{D.got[id]=!D.got[id];save();draw()}},
+  gone:id=>{const n=groc().find(i=>i.k===id)?.n,u=drop([id]);draw();toast(n+' removed.',u)},
+  clearall:()=>{const o=D.shop,u=drop(groc().map(i=>i.k));D.shop=[];save();draw(true);toast('List cleared. Your dinner plan is the same.',()=>{u();D.shop=o})},
+  putback:()=>{D.gone={};save();draw()},untick:()=>{const o=D.got;D.got={};save();draw();toast('All unchecked.',()=>D.got=o)},
+  copy:async()=>{const l=groc().filter(i=>!D.got[i.k]),t=AISLES.map(a=>{const x=l.filter(i=>i.a===a).map(i=>'- '+i.n+(i.amt?', '+i.amt:''));return x.length?a+'\n'+x.join('\n'):''}).filter(Boolean).join('\n\n');try{await navigator.clipboard.writeText(t);toast('Copied. Paste it into a text or a note.')}catch(e){toast("This browser didn't allow copying.")}},
   del:()=>{const r=rec(V.id),o=D.recipes,m=D.meal.items;D.recipes=o.filter(x=>x!==r);D.meal.items=m.filter(i=>i.id!==r.id);save();go('recipes');toast(r.name+' deleted.',()=>{D.recipes=o;D.meal.items=m})},
   edit:()=>{const r=rec(V.id);D.draft={id:r.id,name:r.name,cat:r.cat,serves:r.serves,ings:r.ings.map(i=>(amt(i.q,i.u)+' '+i.n).trim()).join('\n'),steps:r.steps.map(s=>({...s}))};save();go('edit')},
   blank:()=>{D.draft=draftOf();save();go('edit')},paste:()=>{const t=$('#paste').value.trim();if(!t){V.err='Paste a recipe first.';draw();return}V.paste=t;read({text:t})},
@@ -571,6 +585,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='md'&&t.value){D.meal.date=t.value;save();draw()}
   else if(t.id==='mt'&&t.value){D.meal.time=t.value;save();draw()}
   else if(t.dataset.filter){V[t.dataset.filter]=t.value;draw()}
+  else if(t.id==='autoclear'){D.autoclear=t.checked;const k=groc().filter(i=>D.got[i.k]).map(i=>i.k),u=t.checked&&k.length?drop(k):null;save();draw();if(u)toast('Checked items cleared.',u)}
   else if(t.id==='shn')prepShare(rec(V.id),t.checked)
   else if(t.id==='rcat'){if(t.value==='+new'){V.newcat=true;draw();$('#ncat').focus()}else{V.newcat=null;rec(V.id).cat=t.value;save();draw()}}
   else if(t.dataset.stm)setMin(t.dataset.stm,t.value)
