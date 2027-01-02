@@ -394,12 +394,12 @@ function dinner(){
   if(late>1&&!begun){const e=new Date(Math.ceil((now.getTime()+span*6e4)/3e5)*3e5);notes.push(`<div class="note"><p><b>It's too late to eat at ${clock(serve())}.</b> Starting now, dinner is ready around ${clock(e)}.</p><div><button class="main" data-a="shift" data-id="${e.getTime()}">Eat at ${clock(e)}</button></div></div>`)}
   for(const[p,q]of cl)notes.push(`<div class="note"><p><b>Oven clash.</b> ${esc(p.name)} needs ${p.s.oven}° while ${esc(q.name)} needs ${q.s.oven}°. Cook one earlier, or share a temperature.</p></div>`);
   for(const h of holds)notes.push(`<div class="note" style="border-color:var(--line)"><p>${esc(h.name)} is done ${dur(h.hold)} early, because you'll be busy with another dish. Keep it warm.</p></div>`);
-  return`<header class="top"><div class="w"><div class="row sp"><h1>Dinner plan</h1></div>${form}
+  return`<header class="top"><div class="w"><div class="row sp"><h1>Dinner plan</h1><button class="out" data-a="dclear">Clear all</button></div>${form}
   <div><p>Start cooking ${esc(dayName(st))} at</p><p class="big">${clock(st)}</p><p>${dur(span)} before you eat, with ${dur(pl.filter(p=>p.s.hands).reduce((s,p)=>s+p.end-p.start,0))} of hands-on work.</p></div></div></header>
   <div class="w"><div class="axis">${[0,.5,1].map(f=>`<span style="left:${f*100}%">${clock(at(a+span*f))}</span>`).join('')}</div>
   ${m.map(i=>`<div class="lane">${esc(i.r.name)}<div class="bar">${pl.filter(p=>p.dish===i.id).map(p=>`<i class="${p.s.hands?'h':''}" title="${esc(clock(at(p.start))+' '+p.s.t)}" style="left:${x(p.start)}%;width:${(p.end-p.start)/span*100}%"></i>`).join('')}${nm>a&&nm<0?`<u style="left:${x(nm)}%"></u>`:''}</div></div>`).join('')}
   <div class="key"><span><i class="h"></i>You're working</span><span><i></i>It cooks by itself</span></div>${notes.join('')}
-  <div class="two" style="margin-top:28px">${dishes}<section><div class="row sp"><h2>What to do, and when</h2>${begun?'<button data-a="restart">Start over</button>':''}</div><ol class="list">${pl.map(p=>{const k=p.dish+':'+p.i,d=D.meal.done[k];return`<li class="${d?'done':''} ${p===nxt?'cur':''}"><button class="tick" role="checkbox" aria-checked="${!!d}" aria-label="Done" data-a="done" data-id="${esc(k)}"></button><span class="when">${clock(at(p.start))}</span><span style="flex:1"><span class="t">${esc(p.s.t)}</span><br><span class="soft sm">${esc(p.name)}${p.s.hands?'':', hands-off'}</span><br>${timeBox(rec(p.dish),p.i,dur(p.end-p.start))}${noteOf(p.s)}</span></li>`}).join('')}<li><span class="when" style="flex-basis:112px;padding-left:38px">${clock(serve())}</span><b>Dinner is ready</b></li></ol></section></div></div>`;
+  <div class="two" style="margin-top:28px">${dishes}<section><div class="row sp"><h2>What to do, and when</h2>${begun?'<button data-a="restart">Start over</button>':''}</div><label class="chk"><input id="hidedone" type="checkbox" role="switch"${D.hideDone?' checked':''}>Clear steps as I finish them</label><ol class="list">${pl.map(p=>{const k=p.dish+':'+p.i,d=D.meal.done[k];return d&&D.hideDone?'':`<li class="${d?'done':''} ${p===nxt?'cur':''}"><button class="tick" role="checkbox" aria-checked="${!!d}" aria-label="Done" data-a="done" data-id="${esc(k)}"></button><span class="when">${clock(at(p.start))}</span><span style="flex:1"><span class="t">${esc(p.s.t)}</span><br><span class="soft sm">${esc(p.name)}${p.s.hands?'':', hands-off'}</span><br>${timeBox(rec(p.dish),p.i,dur(p.end-p.start))}${noteOf(p.s)}</span></li>`}).join('')}<li><span class="when" style="flex-basis:112px;padding-left:38px">${clock(serve())}</span><b>Dinner is ready</b></li></ol><div class="row" style="margin-top:20px"><button class="out" data-a="dclear">Clear all</button></div></section></div></div>`;
 }
 function add(){
   return`<header class="top"><div class="w"><div><button class="out" data-a="back">Back</button></div><h1>Add a recipe</h1>
@@ -543,7 +543,8 @@ const A={
   toshop:()=>{const r=rec(V.id),h=D.shop.some(s=>s.id===r.id);if(!h)fresh(r);D.shop=h?D.shop.filter(s=>s.id!==r.id):[...D.shop,{id:r.id,serves:servesOf(r)}];save();draw();toast(h?'Taken off the grocery list.':'Added to your grocery list.')},
   out:id=>{const o=D.meal.items;D.meal.items=o.filter(i=>i.id!==id);save();draw();toast('Taken out of dinner.',()=>D.meal.items=o)},
   serv:(id,b)=>{const r=rec(id);setServes(r,servesOf(r)+ +b.dataset.d)},asis:id=>{const r=rec(id);setServes(r,r.serves)},
-  done:id=>{D.meal.done[id]=!D.meal.done[id];save();draw()},restart:()=>{D.meal.done={};save();draw()},
+  dclear:()=>{const o=D.meal.items,d=D.meal.done;D.meal.items=[];D.meal.done={};save();draw(true);toast('Dinner cleared, and its groceries too.',()=>{D.meal.items=o;D.meal.done=d})},
+  done:id=>{D.meal.done[id]=!D.meal.done[id];save();draw();if(D.hideDone)toast('Step finished.',()=>{D.meal.done[id]=false})},restart:()=>{D.meal.done={};save();draw()},
   rshift:id=>{const d=new Date(+id);rec(V.id).ready={date:iso(d),time:pad(d.getHours())+':'+pad(d.getMinutes())};save();draw()},
   shift:id=>{const d=new Date(+id);D.meal.date=iso(d);D.meal.time=pad(d.getHours())+':'+pad(d.getMinutes());save();draw(true)},
   got:id=>{const n=groc().find(i=>i.k===id)?.n;if(D.autoclear){const u=drop([id]);draw();toast(n+' cleared.',u)}else{D.got[id]=!D.got[id];save();draw()}},
@@ -585,6 +586,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='md'&&t.value){D.meal.date=t.value;save();draw()}
   else if(t.id==='mt'&&t.value){D.meal.time=t.value;save();draw()}
   else if(t.dataset.filter){V[t.dataset.filter]=t.value;draw()}
+  else if(t.id==='hidedone'){D.hideDone=t.checked;save();draw()}
   else if(t.id==='autoclear'){D.autoclear=t.checked;const k=groc().filter(i=>D.got[i.k]).map(i=>i.k),u=t.checked&&k.length?drop(k):null;save();draw();if(u)toast('Checked items cleared.',u)}
   else if(t.id==='shn')prepShare(rec(V.id),t.checked)
   else if(t.id==='rcat'){if(t.value==='+new'){V.newcat=true;draw();$('#ncat').focus()}else{V.newcat=null;rec(V.id).cat=t.value;save();draw()}}

@@ -110,6 +110,9 @@ const list=async()=>{const p=await mk(false),has=n=>p.locator(`main li:has(b:tex
  await p.click('text=Clear all >> nth=1');assert.equal(await count(),0);await shot(p,'list2');await p.click('text=Undo');assert.equal(await has('garlic'),1);
  await p.click('text=Clear all >> nth=0');await nav(2);assert.equal(await p.locator('.dish').count(),4);
  await nav(0);await p.click('text=Banana bread');await p.click('text=Groceries only');await nav(1);assert.equal(await count(),8);await p.click('text=Clear all >> nth=0');assert.equal(await count(),0);
- await p.click('text=Bring back cleared items');assert(await count()>full);assert.deepEqual(p.errs,[])};
+ await p.click('text=Bring back cleared items');assert(await count()>full);
+ await nav(2);const st=()=>p.locator('ol.list li').count(),n=await st();await p.click('ol.list .tick >> nth=0');assert.equal(await st(),n);await p.check('#hidedone');assert.equal(await st(),n-1);await p.click('ol.list .tick >> nth=0');assert.equal(await st(),n-2);await p.click('text=Undo');assert.equal(await st(),n-1);await wide(p,'dinnerclear');await shot(p,'dclear');
+ assert.equal(await p.locator('text=Clear all').count(),2);await p.click('text=Clear all >> nth=1');assert.equal(await p.locator('.dish').count(),0);await p.click('text=Undo');assert.equal(await p.locator('.dish').count(),4);assert.equal(await st(),n-1);
+ await p.click('text=Clear all >> nth=0');await nav(1);assert.equal(await count(),0);assert.deepEqual(p.errs,[])};
 await Promise.all([withClaude(),without(),diets(),ready(),share(),list()]);
 await b.close();srv.close();console.log('all passed')})().catch(e=>{console.error(e);process.exit(1)});
